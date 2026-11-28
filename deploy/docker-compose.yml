@@ -1,0 +1,36 @@
+# Base de datos del producto, independiente del sandbox.
+#   docker compose --env-file .env -f docker-compose.yml up -d
+# El .env se genera solo con deploy/arrancar.sh y no se versiona.
+
+name: ksa-core
+
+services:
+  postgres:
+    image: postgres:15
+    container_name: ksa-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ksasoft}
+      POSTGRES_USER: ${POSTGRES_USER:-ksa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD en .env}
+      TZ: ${TZ:-Europe/Madrid}
+      PGTZ: ${TZ:-Europe/Madrid}
+    volumes:
+      - ksa_pgdata:/var/lib/postgresql/data
+    networks:
+      - ksa-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    # Sin puerto publicado: solo se llega desde la red de Docker o por docker exec.
+    # Cuando haya aplicación, se une a ksa-net y habla por nombre: postgres:5432
+
+networks:
+  ksa-net:
+    driver: bridge
+
+volumes:
+  ksa_pgdata:
