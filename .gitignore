@@ -1,0 +1,11 @@
+# secretos
+.env
+.env.*
+!.env.example
+
+# datos y temporales
+*.db
+*.sqlite3
+__pycache__/
+*.pyc
+.venv/
