@@ -37,6 +37,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-ksa}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ksasoft}
       KSA_ORIGENES: ${KSA_ORIGENES:-*}
       TZ: ${TZ:-Europe/Madrid}
+      # Hermes corre en el host (systemd); el contenedor lo alcanza por aquí
+      HERMES_URL: ${HERMES_URL:-http://host.docker.internal:5000/v1/chat/completions}
+      HERMES_MODEL: ${HERMES_MODEL:-deepseek-chat}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy

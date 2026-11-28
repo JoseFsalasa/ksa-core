@@ -22,6 +22,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+import classifier
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("ksa.intake")
 
@@ -106,7 +108,33 @@ def salud() -> dict:
 
 @app.get("/")
 def raiz() -> dict:
-    return {"servicio": "ksa-intake", "paso": 2, "salud": "/salud", "intake": "POST /intake"}
+    return {"servicio": "ksa-intake", "paso": 3, "salud": "/salud",
+            "intake": "POST /intake", "clasificar": "POST /clasificar"}
+
+
+@app.post("/clasificar")
+async def clasificar(request: Request):
+    """Paso 3: Hermes PROPONE. No escribe en la base, solo devuelve la propuesta."""
+    largo = int(request.headers.get("content-length") or 0)
+    if largo > MAX_CUERPO:
+        raise HTTPException(413, "cuerpo demasiado grande")
+    try:
+        datos = await request.json()
+    except Exception:
+        raise HTTPException(400, "JSON inválido")
+    texto = str((datos or {}).get("texto") or "").strip()
+    if not texto:
+        raise HTTPException(400, "falta el texto")
+
+    try:
+        propuesta, uso = classifier.clasificar(texto)
+    except Exception as exc:  # el agente falla -> se degrada a persona, con motivo
+        log.error("clasificar: %s", exc)
+        return JSONResponse({"ok": False, "error": str(exc), "degradar_a_humano": True},
+                            status_code=502)
+
+    log.info("clasificado: categoria=%s urgencia=%s", propuesta["categoria"], propuesta["urgencia"])
+    return {"ok": True, **propuesta, "uso": uso}
 
 
 @app.post("/intake")

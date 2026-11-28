@@ -1,0 +1,62 @@
+[
+  {
+    "id": "C01",
+    "texto": "Buenos días, somos una clínica dental con tres sedes. Llevamos un año con el proyecto de cambiar el software de gestión parado: cada sede usa una cosa distinta y no hay manera de cuadrar la facturación. Necesitamos a alguien que lleve el proyecto de verdad, no otro proveedor que nos venda licencias. ¿Podéis encargaros?",
+    "esperado": { "categoria": "implantacion", "urgencia": "alta" },
+    "por_que": "Pone en marcha un sistema concreto (software de gestión). Concilia facturación rota desde hace un año: daño en curso, luego alta (etiqueta corregida tras la primera pasada: era 'media')."
+  },
+  {
+    "id": "C02",
+    "texto": "Hola, quisiera saber cuánto costaría una auditoría de nuestros procesos antes de decidir nada. Somos 40 personas en una empresa de transporte.",
+    "esperado": { "categoria": "diagnostico", "urgencia": "media" },
+    "por_que": "Pide una auditoría inicial: diagnóstico. Petición concreta sin fecha: media."
+  },
+  {
+    "id": "C03",
+    "texto": "URGENTE: desde las 9 de la mañana no podemos facturar, el sistema da error al guardar y tenemos clientes esperando. Necesitamos que alguien lo mire ya.",
+    "esperado": { "categoria": "soporte", "urgencia": "alta" },
+    "por_que": "Algo que no funciona y bloquea el negocio: soporte y alta."
+  },
+  {
+    "id": "C04",
+    "texto": "Buenas, hemos comprado un CRM nuevo y la plantilla no sabe usarlo. ¿Daís formación? Seríamos unas 12 personas, preferiblemente en dos sesiones.",
+    "esperado": { "categoria": "formacion", "urgencia": "media" },
+    "por_que": "Capacitar al equipo: formación. Sin plazo: media."
+  },
+  {
+    "id": "C05",
+    "texto": "Estoy valorando implantar Odoo o Holded en una empresa de 15 personas. ¿Me podéis ayudar a decidir? Solo necesito una opinión experta, no un proyecto.",
+    "esperado": { "categoria": "consultoria_hora", "urgencia": "baja" },
+    "por_que": "Decisión puntual y acota explícitamente que no quiere proyecto: consultoría por horas, baja."
+  },
+  {
+    "id": "C06",
+    "texto": "Quiero que un agente conteste los correos de pedidos y prepare las respuestas, pero que nadie envíe nada sin que yo lo vea. ¿Es posible?",
+    "esperado": { "categoria": "automatizacion", "urgencia": "media" },
+    "por_que": "Agente y flujo automatizado: automatización. Exploratorio pero concreto: media."
+  },
+  {
+    "id": "C07",
+    "texto": "Hola, quería información.",
+    "esperado": { "categoria": null, "urgencia": "baja" },
+    "por_que": "No hay información suficiente: la categoría debe ser null, no una suposición."
+  },
+  {
+    "id": "C08",
+    "texto": "Llevamos tres semanas esperando el informe que prometisteis para el lunes pasado y el cliente ya nos ha llamado dos veces preguntando. Necesito una explicación hoy.",
+    "esperado": { "categoria": null, "urgencia": "alta" },
+    "por_que": "Queja sobre trabajo en curso: no es un servicio nuevo (null), pero sí es urgente."
+  },
+  {
+    "id": "C09",
+    "texto": "Buenos días, somos una empresa de servicios de limpieza y ofrecemos personal para oficinas. Si os interesa colaborar, os paso tarifas.",
+    "esperado": { "categoria": null, "urgencia": "baja" },
+    "por_que": "Proveedor que nos vende, no cliente que compra: null y baja."
+  },
+  {
+    "id": "C10",
+    "texto": "Necesitamos implantar un portal de cliente para 200 usuarios y además formar a los administrativos antes de fin de año. Tenemos presupuesto aprobado de 20.000 euros y queremos empezar en enero. ¿Nos pasáis propuesta?",
+    "esperado": { "categoria": "implantacion", "urgencia": "alta" },
+    "por_que": "Dos temas (portal y formación), manda el principal: implantación. Plazo de fin de año: alta."
+  }
+]
