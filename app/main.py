@@ -47,15 +47,20 @@ app.add_middleware(
 # utilidades
 # --------------------------------------------------------------------------
 def uuid7() -> uuid.UUID:
-    """UUID v7 (RFC 9562): ordenable por tiempo, sin extensión de Postgres."""
-    ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    azar = int.from_bytes(os.urandom(10), "big")
+    """UUID v7 (RFC 9562): ordenable por tiempo, sin extensión de Postgres.
+
+    Distribución: 48 bits de milisegundos, 4 de versión, 12 de rand_a,
+    2 de variante y 62 de rand_b.
+    """
+    ms = int(datetime.now(timezone.utc).timestamp() * 1000) & ((1 << 48) - 1)
+    rand_a = int.from_bytes(os.urandom(2), "big") & 0x0FFF
+    rand_b = int.from_bytes(os.urandom(8), "big") & ((1 << 62) - 1)
     b = bytearray(16)
     b[0:6] = ms.to_bytes(6, "big")
-    b[6] = 0x70 | ((azar >> 76) & 0x0F)
-    b[7] = (azar >> 68) & 0xFF
-    b[8] = 0x80 | ((azar >> 62) & 0x3F)
-    b[9:16] = (azar & ((1 << 62) - 1)).to_bytes(8, "big")
+    b[6] = 0x70 | (rand_a >> 8)          # versión 7 + 4 bits altos de rand_a
+    b[7] = rand_a & 0xFF
+    b[8] = 0x80 | ((rand_b >> 56) & 0x3F)  # variante 10 + 6 bits altos de rand_b
+    b[9:16] = (rand_b & ((1 << 56) - 1)).to_bytes(7, "big")
     return uuid.UUID(bytes=bytes(b))
 
 
@@ -165,8 +170,8 @@ def _contacto(conn: psycopg.Connection, nombre: str, email: str | None,
               telefono: str | None, canal: str) -> uuid.UUID:
     fila = conn.execute(
         """SELECT id FROM contacto
-           WHERE (%(email)s IS NOT NULL AND email = %(email)s)
-              OR (%(telefono)s IS NOT NULL AND telefono = %(telefono)s)
+           WHERE (%(email)s::text IS NOT NULL AND email = %(email)s::text)
+              OR (%(telefono)s::text IS NOT NULL AND telefono = %(telefono)s::text)
            ORDER BY creado_en
            LIMIT 1""",
         {"email": email, "telefono": telefono},
@@ -197,7 +202,7 @@ def _mensaje(conn: psycopg.Connection, canal: str, canal_msg_id: str | None,
 def _mensaje_existente(canal: str, canal_msg_id: str | None) -> str | None:
     with conexion() as conn:
         fila = conn.execute(
-            "SELECT id FROM mensaje WHERE canal = %s AND canal_msg_id IS NOT DISTINCT FROM %s",
+            "SELECT id FROM mensaje WHERE canal = %s AND canal_msg_id IS NOT DISTINCT FROM %s::text",
             (canal, canal_msg_id),
         ).fetchone()
         return str(fila[0]) if fila else None

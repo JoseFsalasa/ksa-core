@@ -12,6 +12,7 @@ ENV="$AQUI/.env"
 COMPOSE=(docker compose --env-file "$ENV" -f "$AQUI/docker-compose.yml")
 
 cd "$AQUI"
+chmod +x "$AQUI/arrancar.sh" "$RAIZ/app/verificar_intake.sh" 2>/dev/null || true
 
 if [ "${1:-}" = "--estado" ]; then
   "${COMPOSE[@]}" ps
