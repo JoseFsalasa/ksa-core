@@ -28,6 +28,24 @@ services:
     # Sin puerto publicado: solo se llega desde la red de Docker o por docker exec.
     # Cuando haya aplicación, se une a ksa-net y habla por nombre: postgres:5432
 
+  app:
+    build:
+      context: ../app
+    container_name: ksa-app
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ksa}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ksasoft}
+      KSA_ORIGENES: ${KSA_ORIGENES:-*}
+      TZ: ${TZ:-Europe/Madrid}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      # solo loopback: la web pública llega por el proxy, no por aquí
+      - "127.0.0.1:8080:8080"
+    networks:
+      - ksa-net
+
 networks:
   ksa-net:
     driver: bridge

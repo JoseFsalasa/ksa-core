@@ -54,3 +54,15 @@ fi
 echo "verificando"
 docker exec -i ksa-postgres psql -U ksa -d ksasoft -v ON_ERROR_STOP=1 -f - \
   < "$RAIZ/db/verificar_001.sql"
+
+echo "levantando app"
+"${COMPOSE[@]}" up -d --build app
+
+echo "esperando a /salud"
+for i in $(seq 1 45); do
+  if curl -fsS -m 2 http://127.0.0.1:8080/salud >/dev/null 2>&1; then
+    echo "app lista en http://127.0.0.1:8080"
+    break
+  fi
+  sleep 2
+done
