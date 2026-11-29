@@ -18,6 +18,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 import urllib.request
 
@@ -119,10 +120,17 @@ def salud() -> dict:
         return JSONResponse({"ok": False, "db": False, "error": str(exc)}, status_code=503)
 
 
-@app.get("/")
-def raiz() -> dict:
-    return {"servicio": "ksa-intake", "paso": 4, "salud": "/salud", "bandeja": "/bandeja",
-            "intake": "POST /intake", "clasificar": "POST /clasificar"}
+@app.get("/", response_class=HTMLResponse)
+def raiz() -> str:
+    """Sirve la web pública generada por KsaSoftAI/04-web/build_web.py.
+
+    Al servirse desde el mismo origen que /intake, el formulario no necesita CORS.
+    """
+    indice = Path(__file__).with_name("web") / "index.html"
+    if indice.exists():
+        return indice.read_text(encoding="utf-8")
+    return JSONResponse({"servicio": "ksa-intake", "paso": 6, "salud": "/salud",
+                         "bandeja": "/bandeja", "intake": "POST /intake"})
 
 
 @app.get("/bandeja", response_class=HTMLResponse)
