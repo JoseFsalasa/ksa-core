@@ -40,14 +40,16 @@ services:
       # Hermes corre en el host (systemd); el contenedor lo alcanza por aquí
       HERMES_URL: ${HERMES_URL:-http://host.docker.internal:5000/v1/chat/completions}
       HERMES_MODEL: ${HERMES_MODEL:-deepseek-chat}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
     ports:
-      # solo loopback: la web pública llega por el proxy, no por aquí
-      - "127.0.0.1:8080:8080"
+      # por defecto solo loopback; con KSA_BIND se puede abrir a la red privada (Tailscale)
+      - "${KSA_BIND:-127.0.0.1}:8080:8080"
     networks:
       - ksa-net
 
