@@ -107,6 +107,54 @@ def normalizar(contenido: str) -> dict:
     }
 
 
+PROMPT_BORRADOR = """Eres el asistente de KsaSoftAI, una consultora tecnológica para pymes.
+Redactas un BORRADOR de respuesta al mensaje que ha enviado una persona. Nunca se envía sin
+que un humano lo apruebe.
+
+Reglas:
+- Máximo 120 palabras, en español de España, tono profesional y cercano.
+- Agradece el mensaje y demuestra que lo has entendido (menciona lo que pide, sin copiarlo entero).
+- Propón el siguiente paso: una llamada de 20 minutos para entender el caso.
+- NO inventes precios, plazos, fechas ni datos. Si no está en el mensaje, no lo pongas.
+- No prometas nada que no esté en el mensaje.
+- Firma como "Equipo KsaSoftAI".
+- Devuelve solo el texto de la respuesta, sin asunto ni comentarios.
+"""
+
+
+def redactar_borrador(texto: str, clasificacion: dict, nombre: str) -> str:
+    """Paso 5: borrador de respuesta. Igual que el clasificador, solo propone."""
+    if not texto or not texto.strip():
+        raise ValueError("texto vacío")
+
+    contexto = (
+        f"Persona: {nombre}\n"
+        f"Categoría detectada: {clasificacion.get('categoria') or 'sin categoría'}\n"
+        f"Urgencia: {clasificacion.get('urgencia') or 'media'}\n"
+        f"Resumen: {clasificacion.get('resumen') or ''}\n\n"
+        f"Mensaje original:\n{texto.strip()[:4000]}"
+    )
+    carga = {
+        "model": MODELO,
+        "temperature": 0.3,
+        "max_tokens": 500,
+        "messages": [
+            {"role": "system", "content": PROMPT_BORRADOR},
+            {"role": "user", "content": contexto},
+        ],
+    }
+    peticion = urllib.request.Request(
+        HERMES_URL,
+        data=json.dumps(carga).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(peticion, timeout=TIEMPO_MAX) as respuesta:
+        datos = json.load(respuesta)
+    contenido = datos["choices"][0]["message"]["content"]
+    return contenido.strip()[:2000]
+
+
 def clasificar(texto: str) -> tuple[dict, dict]:
     if not texto or not texto.strip():
         raise ValueError("texto vacío")

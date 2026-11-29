@@ -25,7 +25,7 @@ import psycopg
 from psycopg.rows import dict_row
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import classifier
 
@@ -39,6 +39,14 @@ EMAIL_VALIDO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 
 if not DSN:
     raise RuntimeError("falta DATABASE_URL")
+
+# Identidad del aprobador. Todavía no hay login: se fija por entorno y se registra en `envio`.
+# Cuando exista autenticación, esto pasa a ser el usuario de la sesión.
+APROBADOR_ID = os.environ.get("KSA_APROBADOR_ID") or str(
+    uuid.uuid5(uuid.NAMESPACE_URL, "ksa:aprobador:josef")
+)
+APROBADOR_NOMBRE = os.environ.get("KSA_APROBADOR_NOMBRE", "Josef")
+MOTIVOS_DESCARTE = ("precio", "plazo", "competencia", "sin_respuesta", "no_encaja")
 
 app = FastAPI(title="KsaSoftAI intake", version="0.1.0", docs_url=None, redoc_url=None)
 
@@ -118,7 +126,7 @@ def raiz() -> dict:
 
 
 @app.get("/bandeja", response_class=HTMLResponse)
-def bandeja() -> str:
+def bandeja(request: Request) -> str:
     """Bandeja de entrada: lo que Hermes ha clasificado y espera decisión humana.
 
     Sin autenticación todavía: solo debe exponerse en la red privada (Tailscale).
@@ -139,9 +147,21 @@ def bandeja() -> str:
     def esc(v: object) -> str:
         return html.escape("" if v is None else str(v))
 
+    opciones = "".join(f'<option value="{m}">{m}</option>' for m in MOTIVOS_DESCARTE)
+
     filas_html = ""
     for f in filas:
         urg = f["urgencia"] or "media"
+        if f["estado"] == "nuevo":
+            acciones = (
+                f'<form method="post" action="/bandeja/{f["id"]}/aprobar" class="inline">'
+                '<button class="ok" type="submit">Aprobar</button></form> '
+                f'<form method="post" action="/bandeja/{f["id"]}/descartar" class="inline">'
+                f'<select name="motivo">{opciones}</select>'
+                '<button class="no" type="submit">Descartar</button></form>'
+            )
+        else:
+            acciones = f'<span class="sub">{esc(f["estado"])}</span>'
         filas_html += (
             f"<tr><td><span style='color:{color.get(urg, '#555')};font-weight:600'>"
             f"{icono.get(urg, '⚪')} {esc(urg)}</span></td>"
@@ -150,34 +170,53 @@ def bandeja() -> str:
             f"<td>{esc(f['nombre'])}<br><span class='sub'>{esc(f['email'])}"
             f"{(' · ' + esc(f['telefono'])) if f['telefono'] else ''}</span></td>"
             f"<td>{esc(f['estado'])}</td>"
+            f"<td class='acciones'>{acciones}</td>"
             f"<td class='sub'>{esc(str(f['creado_en'])[:16])}</td></tr>"
         )
     if not filas_html:
-        filas_html = "<tr><td colspan='6' class='vacio'>Todavía no ha entrado ningún mensaje.</td></tr>"
+        filas_html = "<tr><td colspan='7' class='vacio'>Todavía no ha entrado ningún mensaje.</td></tr>"
+
+    aviso = request.query_params.get("ok")
+    cartel = ""
+    if aviso == "aprobado":
+        cartel = ("<p class='ok'>Aprobado: el borrador queda guardado y el envío registrado "
+                  "en <code>envio</code>, pendiente de canal.</p>")
+    elif aviso == "descartado":
+        cartel = "<p class='ok'>Descartado con motivo registrado en el lead.</p>"
+    elif aviso:
+        cartel = f"<p class='error'>{esc(aviso)}</p>"
 
     return f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="30">
 <title>Bandeja · KsaSoftAI</title>
 <style>
  body{{margin:0;font:15px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f6f7f9;color:#14181f}}
  header{{padding:16px 24px;background:#fff;border-bottom:1px solid #e2e6ec}}
  h1{{margin:0;font-size:20px}}
  .sub{{color:#5b6472;font-size:12px}}
- main{{max-width:1080px;margin:0 auto;padding:24px}}
+ main{{max-width:1180px;margin:0 auto;padding:24px}}
  table{{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e6ec;border-radius:10px;overflow:hidden}}
  th{{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#5b6472;padding:10px 14px;border-bottom:1px solid #e2e6ec;background:#fafbfc}}
  td{{padding:12px 14px;border-bottom:1px solid #e2e6ec;vertical-align:top}}
  tr:last-child td{{border-bottom:0}}
  .vacio{{text-align:center;color:#5b6472;padding:24px}}
+ .inline{{display:inline}}
+ button{{border:0;border-radius:6px;padding:6px 10px;font:inherit;font-size:13px;font-weight:600;color:#fff;cursor:pointer}}
+ button.ok{{background:#0b7a4b}} button.no{{background:#b42318}}
+ select{{font:inherit;font-size:13px;padding:5px 6px;border:1px solid #e2e6ec;border-radius:6px;background:#fff}}
+ .acciones{{white-space:nowrap}}
+ code{{background:#eef1f6;padding:1px 5px;border-radius:4px;font-size:12px}}
+ p.ok{{background:#e3f5ec;color:#0b7a4b;padding:10px 14px;border-radius:8px}}
+ p.error{{background:#fde8e6;color:#b42318;padding:10px 14px;border-radius:8px}}
 </style></head>
 <body>
 <header><h1>Bandeja de entrada</h1>
-<div class="sub">Lo que entra por el formulario, clasificado por Hermes. Se recarga sola cada 30 s.</div></header>
+<div class="sub">Lo que entra por el formulario, clasificado por Hermes. Nada sale sin que lo apruebes.</div></header>
 <main>
+{cartel}
 <table>
-<thead><tr><th>Urgencia</th><th>Categoría</th><th>Resumen</th><th>Contacto</th><th>Estado</th><th>Cuándo</th></tr></thead>
+<thead><tr><th>Urgencia</th><th>Categoría</th><th>Resumen</th><th>Contacto</th><th>Estado</th><th>Acciones</th><th>Cuándo</th></tr></thead>
 <tbody>{filas_html}</tbody>
 </table>
 </main>
@@ -286,6 +325,77 @@ async def intake(request: Request):
          "clasificacion": propuesta, "clasificacion_ok": clasificacion_ok, "aviso": aviso},
         status_code=201,
     )
+
+
+@app.post("/bandeja/{lead_id}/aprobar")
+def aprobar(lead_id: uuid.UUID):
+    """Compuerta: un humano aprueba. Se redacta el borrador y se registra el envío."""
+    with conexion() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        fila = cur.execute(
+            """SELECT l.id, l.estado, l.categoria, l.urgencia, l.resumen, l.contacto_id,
+                      c.nombre, c.email, m.texto AS original
+               FROM lead l
+               JOIN contacto c ON c.id = l.contacto_id
+               JOIN mensaje m ON m.id = l.mensaje_id
+               WHERE l.id = %s""",
+            (lead_id,),
+        ).fetchone()
+
+    if not fila:
+        raise HTTPException(404, "ese lead no existe")
+    if fila["estado"] not in ("nuevo", "calificado"):
+        raise HTTPException(409, f"el lead está en estado {fila['estado']}: no se aprueba otra vez")
+
+    try:
+        borrador = classifier.redactar_borrador(fila["original"], fila, fila["nombre"])
+    except Exception as exc:  # noqa: BLE001 - degradar a persona, nunca a silencio
+        log.error("no se pudo redactar el borrador: %s", exc)
+        return RedirectResponse("/bandeja?ok=error+al+redactar+el+borrador", status_code=303)
+
+    salida_id = uuid7()
+    with conexion() as conn:
+        conn.execute(
+            """INSERT INTO mensaje (id, canal, direccion, contacto_id, texto)
+               VALUES (%s, 'email', 'salida', %s, %s)""",
+            (salida_id, fila["contacto_id"], borrador),
+        )
+        conn.execute(
+            """INSERT INTO envio (mensaje_id, destinatario, canal, aprobado_por,
+                                  aprobado_en, exito, error)
+               VALUES (%s, %s, 'email', %s, now(), false, %s)""",
+            (salida_id, fila["email"], APROBADOR_ID,
+             "pendiente de envío: no hay canal de salida configurado"),
+        )
+        conn.execute(
+            "UPDATE lead SET estado = 'calificado' WHERE id = %s AND estado IN ('nuevo','calificado')",
+            (lead_id,),
+        )
+        conn.commit()
+
+    log.info("lead %s aprobado por %s; borrador %s en cola", lead_id, APROBADOR_NOMBRE, salida_id)
+    return RedirectResponse("/bandeja?ok=aprobado", status_code=303)
+
+
+@app.post("/bandeja/{lead_id}/descartar")
+async def descartar(lead_id: uuid.UUID, request: Request):
+    datos = await request.form()
+    motivo = str(datos.get("motivo") or "").strip()
+    if motivo not in MOTIVOS_DESCARTE:
+        raise HTTPException(400, "motivo de descarte no válido")
+
+    with conexion() as conn:
+        filas = conn.execute(
+            """UPDATE lead SET estado = 'descartado', motivo_descarte = %s
+               WHERE id = %s AND estado IN ('nuevo','calificado')""",
+            (motivo, lead_id),
+        ).rowcount
+        conn.commit()
+
+    if not filas:
+        raise HTTPException(409, "ese lead no está pendiente de decisión")
+    log.info("lead %s descartado (%s)", lead_id, motivo)
+    return RedirectResponse("/bandeja?ok=descartado", status_code=303)
 
 
 def _lead(conn: psycopg.Connection, mensaje_id: uuid.UUID, contacto_id: uuid.UUID,
