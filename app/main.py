@@ -162,8 +162,7 @@ def bandeja(request: Request) -> str:
         urg = f["urgencia"] or "media"
         if f["estado"] == "nuevo":
             acciones = (
-                f'<form method="post" action="/bandeja/{f["id"]}/aprobar" class="inline">'
-                '<button class="ok" type="submit">Aprobar</button></form> '
+                f'<a class="boton" href="/bandeja/{f["id"]}">Revisar borrador</a> '
                 f'<form method="post" action="/bandeja/{f["id"]}/descartar" class="inline">'
                 f'<select name="motivo">{opciones}</select>'
                 '<button class="no" type="submit">Descartar</button></form>'
@@ -335,9 +334,104 @@ async def intake(request: Request):
     )
 
 
+@app.get("/bandeja/{lead_id}", response_class=HTMLResponse)
+def detalle(lead_id: uuid.UUID) -> str:
+    """Ficha del lead con el borrador de respuesta para revisar y editar antes de aprobar."""
+    with conexion() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        f = cur.execute(
+            """SELECT l.id, l.estado, l.categoria, l.urgencia, l.resumen,
+                      c.nombre, c.email, c.telefono, m.texto AS original, m.canal
+               FROM lead l
+               JOIN contacto c ON c.id = l.contacto_id
+               JOIN mensaje m ON m.id = l.mensaje_id
+               WHERE l.id = %s""",
+            (lead_id,),
+        ).fetchone()
+
+    if not f:
+        raise HTTPException(404, "ese lead no existe")
+
+    def esc(v: object) -> str:
+        return html.escape("" if v is None else str(v))
+
+    opciones = "".join(f'<option value="{m}">{m}</option>' for m in MOTIVOS_DESCARTE)
+    aviso = ""
+    if f["estado"] == "nuevo":
+        try:
+            borrador = classifier.redactar_borrador(f["original"], f, f["nombre"])
+        except Exception as exc:  # noqa: BLE001
+            log.error("no se pudo redactar el borrador: %s", exc)
+            borrador = ""
+            aviso = ("<p class='error'>No se pudo redactar automáticamente. "
+                     "Escribe tú la respuesta y apruébala.</p>")
+        acciones = f"""
+<form method="post" action="/bandeja/{f['id']}/aprobar">
+  <label for="borrador">Borrador de respuesta (editable)</label>
+  <textarea id="borrador" name="borrador" rows="12">{esc(borrador)}</textarea>
+  <p class="nota">Se guarda tal cual como mensaje de salida y queda registrado en
+  <code>envio</code> con quién lo aprueba. Todavía no se envía: falta el canal de salida.</p>
+  <button class="ok" type="submit">Aprobar y guardar</button>
+</form>
+<form method="post" action="/bandeja/{f['id']}/descartar" class="fila">
+  <select name="motivo">{opciones}</select>
+  <button class="no" type="submit">Descartar</button>
+</form>"""
+    else:
+        aviso = (f"<p class='ok'>Este lead ya está en estado <strong>{esc(f['estado'])}</strong>. "
+                 "No se aprueba dos veces.</p>")
+        acciones = ""
+
+    urg = f["urgencia"] or "media"
+    return f"""<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead · KsaSoftAI</title>
+<style>
+ body{{margin:0;font:15px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f6f7f9;color:#14181f}}
+ header{{padding:16px 24px;background:#fff;border-bottom:1px solid #e2e6ec}}
+ h1{{margin:0;font-size:20px}} h2{{font-size:15px;margin:0 0 8px}}
+ .sub{{color:#5b6472;font-size:12px}}
+ main{{max-width:900px;margin:0 auto;padding:24px}}
+ .tarjeta{{background:#fff;border:1px solid #e2e6ec;border-radius:10px;padding:18px;margin-bottom:16px}}
+ blockquote{{margin:0;padding:12px 14px;background:#fafbfc;border-left:3px solid #e2e6ec;white-space:pre-wrap}}
+ label{{display:block;font-size:13px;font-weight:600;margin-bottom:6px}}
+ textarea{{width:100%;box-sizing:border-box;font:14px/1.5 ui-monospace,Consolas,monospace;padding:12px;border:1px solid #e2e6ec;border-radius:8px;resize:vertical}}
+ button{{border:0;border-radius:6px;padding:9px 14px;font:inherit;font-weight:600;color:#fff;cursor:pointer}}
+ button.ok{{background:#0b7a4b}} button.no{{background:#b42318}}
+ .fila{{margin-top:14px;display:flex;gap:10px;align-items:center}}
+ select{{font:inherit;padding:7px 8px;border:1px solid #e2e6ec;border-radius:6px;background:#fff}}
+ .nota{{color:#5b6472;font-size:12px}}
+ code{{background:#eef1f6;padding:1px 5px;border-radius:4px;font-size:12px}}
+ p.ok{{background:#e3f5ec;color:#0b7a4b;padding:10px 14px;border-radius:8px}}
+ p.error{{background:#fde8e6;color:#b42318;padding:10px 14px;border-radius:8px}}
+ a{{color:#1f5eff}}
+</style></head>
+<body>
+<header><h1>{esc(f['nombre'])} <span class="sub">· lead {esc(str(f['id'])[:8])}</span></h1></header>
+<main>
+<p><a href="/bandeja">← volver a la bandeja</a></p>
+{aviso}
+<div class="tarjeta">
+  <h2>Mensaje original</h2>
+  <blockquote>{esc(f['original'])}</blockquote>
+  <p class="nota">Clasificación: {esc(f['categoria'] or 'sin categoría')} ·
+  urgencia {esc(urg)} · {esc(f['email'])}{(' · ' + esc(f['telefono'])) if f['telefono'] else ''}</p>
+</div>
+<div class="tarjeta">
+  <h2>Decisión</h2>
+  {acciones}
+</div>
+</main>
+</body></html>"""
+
+
 @app.post("/bandeja/{lead_id}/aprobar")
-def aprobar(lead_id: uuid.UUID):
-    """Compuerta: un humano aprueba. Se redacta el borrador y se registra el envío."""
+async def aprobar(lead_id: uuid.UUID, request: Request):
+    """Compuerta: un humano aprueba. Se guarda el texto editado y se registra el envío."""
+    datos = await request.form()
+    borrador = str(datos.get("borrador") or "").strip()
+
     with conexion() as conn:
         cur = conn.cursor(row_factory=dict_row)
         fila = cur.execute(
@@ -355,11 +449,15 @@ def aprobar(lead_id: uuid.UUID):
     if fila["estado"] not in ("nuevo", "calificado"):
         raise HTTPException(409, f"el lead está en estado {fila['estado']}: no se aprueba otra vez")
 
-    try:
-        borrador = classifier.redactar_borrador(fila["original"], fila, fila["nombre"])
-    except Exception as exc:  # noqa: BLE001 - degradar a persona, nunca a silencio
-        log.error("no se pudo redactar el borrador: %s", exc)
-        return RedirectResponse("/bandeja?ok=error+al+redactar+el+borrador", status_code=303)
+    if not borrador:
+        try:
+            borrador = classifier.redactar_borrador(fila["original"], fila, fila["nombre"])
+        except Exception as exc:  # noqa: BLE001 - degradar a persona, nunca a silencio
+            log.error("no se pudo redactar el borrador: %s", exc)
+            return RedirectResponse("/bandeja?ok=error+al+redactar+el+borrador", status_code=303)
+
+    if len(borrador) < 20:
+        raise HTTPException(400, "el borrador es demasiado corto para aprobarlo")
 
     salida_id = uuid7()
     with conexion() as conn:
